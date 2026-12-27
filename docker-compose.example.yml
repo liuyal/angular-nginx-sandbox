@@ -1,0 +1,13 @@
+# Copy into your project root and adjust. Assumes this repo is at ./angular-nginx-docker
+services:
+  frontend:
+    build:
+      context: .
+      dockerfile: angular-nginx-docker/Dockerfile
+      args:
+        APP_DIR: frontend
+        BASE_PATH: /
+    image: my-frontend:latest
+    restart: unless-stopped
+    ports:
+      - "8080:80"
