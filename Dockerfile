@@ -42,37 +42,26 @@ RUN out=dist/docker; \
 FROM ${NGINX_IMAGE}
 
 ARG BASE_PATH=/
-ENV BASE_PATH=${BASE_PATH}
-# Keeps envsubst from touching nginx variables such as $uri
-ENV NGINX_ENVSUBST_FILTER=^BASE_PATH$
 
-RUN rm -rf /usr/share/nginx/html/*
+RUN apk add --no-cache openssl && rm -rf /usr/share/nginx/html/*
+
+# Generates a self-signed cert at startup when none is mounted at /etc/nginx/ssl
+COPY <<'EOF' /docker-entrypoint.d/05-generate-certs.sh
+#!/bin/sh
+set -e
+mkdir -p /etc/nginx/ssl
+if [ ! -s /etc/nginx/ssl/ca.crt ] || [ ! -s /etc/nginx/ssl/ca.key ]; then
+    echo "No SSL certs found in /etc/nginx/ssl, generating self-signed certs"
+    openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
+        -keyout /etc/nginx/ssl/ca.key -out /etc/nginx/ssl/ca.crt \
+        -subj "/C=US/ST=State/L=City/O=Organization/CN=localhost" \
+        -addext "subjectAltName=DNS:localhost,IP:127.0.0.1"
+fi
+EOF
+RUN chmod +x /docker-entrypoint.d/05-generate-certs.sh
 COPY --from=build /site/ /usr/share/nginx/html${BASE_PATH}
 
-# Rendered to /etc/nginx/conf.d/default.conf by the nginx image at startup
-COPY <<'EOF' /etc/nginx/templates/default.conf.template
-server {
-    listen 80;
-    server_name _;
-    root /usr/share/nginx/html;
-    absolute_redirect off;
+# nginx config is mounted at /etc/nginx/conf.d/default.conf by docker compose
 
-    location ${BASE_PATH} {
-        try_files $uri $uri/index.html ${BASE_PATH}index.html;
-    }
-
-    location = /healthz {
-        access_log off;
-        default_type text/plain;
-        return 200 'ok';
-    }
-
-    gzip on;
-    gzip_vary on;
-    gzip_min_length 1024;
-    gzip_types text/plain text/css text/xml text/javascript application/javascript application/json application/xml+rss image/svg+xml;
-}
-EOF
-
-EXPOSE 80
+EXPOSE 80 443
 HEALTHCHECK --interval=30s --timeout=3s CMD wget -q -O /dev/null http://127.0.0.1/healthz || exit 1
